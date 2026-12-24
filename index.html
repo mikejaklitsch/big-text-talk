@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Big text talk</title>
+<meta name="claude:search" content="A phone page that shows whatever you type or say in huge, high-contrast letters so someone across from you can read it. Text sizes itself to fill the screen. Has ready phrases, earlier messages, a flip button for facing people, and size buttons. Like a digital whiteboard, cue card or live caption display.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#fff);--bar:#ffd92e;--on:#1a1500;--soft:light-dark(#595959,#b5b5b5);--line:light-dark(#d9d9d9,#3a3a3a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 "Atkinson Hyperlegible",Verdana,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button{font-family:inherit;font-size:17px;font-weight:700;line-height:1.1;color:inherit;border:0;background:none;min-height:52px;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid #1769ff;outline-offset:-3px}
+[hidden]{display:none!important}
+#stage{flex:1;position:relative;overflow:hidden}
+#stage.flip:not(:focus-within){transform:rotate(180deg)}
+#msg,#ruler{font-family:inherit;font-weight:700;line-height:1.14;letter-spacing:0;padding:18px 16px;border:0;margin:0;width:100%;white-space:pre-wrap;overflow-wrap:break-word}
+#msg{display:block;height:100%;background:none;color:inherit;resize:none;outline:0;overflow-y:auto;border-radius:0}
+#msg::placeholder{color:var(--soft);opacity:1}
+#ruler{padding-right:0;width:calc(100% - 17px);position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;overflow-wrap:normal}
+#note{margin:0;padding:10px 16px;background:var(--ink);color:var(--bg)}
+#bar{background:var(--bar);color:var(--on);padding:8px;display:grid;gap:8px}
+.row{display:flex;gap:8px}.row button{flex:1;border-radius:12px;background:#fff6;padding:0 4px}
+.row .main{background:var(--on);color:#fff;min-height:64px;font-size:21px}
+#talk.live{background:#c4122f}
+@media(pointer:coarse){body.typing #stage{flex:0 0 40%}}
+body.typing .idle{display:none}body:not(.typing) #done{display:none}
+#sheet{position:fixed;inset:0;background:var(--bg);overflow-y:auto;padding:0 16px 32px}
+#sheet header{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;padding:8px 0}
+h1,h2{margin:0;font-size:26px;line-height:1.1}h2{font-size:19px;margin:24px 0 4px}
+#sheet header button{padding:0 18px;border-radius:12px;background:var(--bar);color:var(--on)}
+.item{display:flex;border-bottom:1px solid var(--line)}
+.item button:first-child{flex:1;text-align:left;font-size:21px;line-height:1.25;padding:12px 0;overflow-wrap:anywhere}
+.item .x{font-weight:400;color:var(--soft);padding:0 0 0 16px}
+#save{width:100%;border-radius:12px;background:var(--bar);color:var(--on);margin-top:12px}
+</style></head><body>
+<main id="stage"><textarea id="msg" aria-label="Your message" placeholder="Tap here and type" autocapitalize="sentences"></textarea><div id="ruler" aria-hidden="true"></div></main>
+<p id="note" role="status" hidden></p>
+<div id="bar">
+ <div class="row"><button id="done" class="main">Show it big</button><button id="talk" class="main">Talk</button><button id="clear" class="main">New message</button></div>
+ <div class="row idle"><button id="phrases">Phrases</button><button id="flip" aria-pressed="false">Flip</button><button id="less" aria-label="Smaller text">A−</button><button id="more" aria-label="Bigger text">A+</button></div>
+</div>
+<section id="sheet" role="dialog" aria-label="Phrases" hidden>
+ <header><h1>Tap one to show it</h1><button id="close">Close</button></header>
+ <div id="list"></div><button id="save">Save current message as a phrase</button>
+ <h2 id="eh">Earlier messages</h2><div id="old"></div>
+</section>
+<script>
+{
+const $=i=>document.getElementById(i),msg=$('msg'),ruler=$('ruler'),stage=$('stage');
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem('bigtalk-'+k))??d}catch{return d}};
+const put=(k,v)=>{try{localStorage.setItem('bigtalk-'+k,JSON.stringify(v))}catch{}};
+let phrases=get('phrases',["Merry Christmas!","I love you","How are you feeling?","Are you hungry?","Would you like something to drink?","Do you need anything?","Are you warm enough?","Yes","No","Can you say that again?","I'll be right back","Tell me a story about when you were young"]);
+let old=get('old',[]),scale=get('scale',1),rec=null,on=false,base='';
+msg.value=get('text','');
+
+function fit(){
+  const h=stage.clientHeight;
+  ruler.textContent=(msg.value||msg.placeholder)+'\u200b';
+  let lo=40,hi=Math.min(200,Math.max(60,h*.5));
+  while(hi-lo>1){const m=(lo+hi)/2;ruler.style.fontSize=m+'px';
+    if(ruler.scrollHeight<=h&&ruler.scrollWidth<=ruler.clientWidth)lo=m;else hi=m}
+  // A+ may go past the fitted size; the message then scrolls
+  msg.style.fontSize=Math.max(28,Math.floor(lo*scale))+'px';
+}
+function changed(){put('text',msg.value);fit()}
+function show(t){msg.value=t;changed();msg.scrollTop=0}
+function remember(){const t=msg.value.trim();if(t){old=[t,...old.filter(x=>x!==t)].slice(0,30);put('old',old)}}
+let timer;function note(t){$('note').textContent=t;$('note').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('note').hidden=true,9000)}
+
+msg.addEventListener('input',()=>{if(on)stop();changed()});
+msg.addEventListener('focus',()=>document.body.classList.add('typing'));
+msg.addEventListener('blur',()=>document.body.classList.remove('typing'));
+// Keep the keyboard from closing before a button tap lands
+$('bar').addEventListener('pointerdown',e=>e.preventDefault());
+$('done').onclick=()=>{msg.blur();msg.scrollTop=0;scrollTo(0,0)};
+$('clear').onclick=()=>{if(on)stop();remember();show('');msg.focus()};
+$('flip').onclick=()=>{const f=stage.classList.toggle('flip');$('flip').setAttribute('aria-pressed',f);$('flip').textContent=f?'Flip back':'Flip'};
+const size=d=>{scale=Math.min(2,Math.max(.5,+(scale+d).toFixed(2)));put('scale',scale);fit()};
+$('less').onclick=()=>size(-.15);$('more').onclick=()=>size(.15);
+
+function rows(box,arr,key){
+  box.replaceChildren(...arr.map((t,i)=>{
+    const d=document.createElement('div'),b=document.createElement('button'),x=document.createElement('button');
+    d.className='item';b.textContent=t;x.textContent='Remove';x.className='x';x.setAttribute('aria-label','Remove '+t);
+    b.onclick=()=>{if(msg.value.trim()!==t)remember();show(t);$('sheet').hidden=true};
+    x.onclick=()=>{arr.splice(i,1);put(key,arr);draw()};
+    d.append(b,x);return d}));
+}
+function draw(){rows($('list'),phrases,'phrases');rows($('old'),old,'old');$('eh').hidden=!old.length;$('save').hidden=!msg.value.trim()||phrases.includes(msg.value.trim())}
+$('phrases').onclick=()=>{if(on)stop();draw();$('sheet').hidden=false;$('sheet').scrollTop=0};
+$('close').onclick=()=>$('sheet').hidden=true;
+$('save').onclick=()=>{phrases.unshift(msg.value.trim());put('phrases',phrases);draw()};
+
+// Speech: only offered where the browser allows it
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition,talk=$('talk');
+function label(){talk.classList.toggle('live',on);talk.textContent=on?'Listening… tap to stop':'Talk'}
+function stop(){on=false;label();const r=rec;rec=null;if(r){r.onresult=r.onend=r.onerror=null;try{r.stop()}catch{}}}
+function noVoice(){stop();note('Voice can’t run here. Open this page in Safari or Chrome, allow the microphone, then tap Talk again.')}
+function listen(){
+  const r=rec=new SR();r.interimResults=true;r.lang=navigator.language||'en-US';
+  base=msg.value.trim();
+  r.onresult=e=>{const s=[...e.results].map(x=>x[0].transcript).join('').trim();
+    msg.value=(base?base+' ':'')+s;changed();msg.scrollTop=msg.scrollHeight};
+  r.onerror=e=>{if(/not-allowed|service-not|audio-capture/.test(e.error))noVoice();
+    else if(e.error==='network'){stop();note('Voice needs an internet connection. You can still type.')}};
+  r.onend=()=>{if(on)setTimeout(()=>{if(on)listen()},150)};
+  try{r.start()}catch{noVoice()}
+}
+talk.onclick=()=>{if(on)return stop();if(!SR)return noVoice();msg.blur();on=true;label();listen()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&on)stop()});
+
+const ro=new ResizeObserver(fit);ro.observe(stage);
+document.fonts?.ready.then(fit);fit();
+}
+</script></body></html>
