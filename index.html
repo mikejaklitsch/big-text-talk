@@ -67,7 +67,7 @@ function fit(){
 function changed(){put('text',msg.value);fit()}
 function show(t){msg.value=t;changed();msg.scrollTop=0}
 function remember(){const t=msg.value.trim();if(t){old=[t,...old.filter(x=>x!==t)].slice(0,30);put('old',old)}}
-let timer;function note(t){$('note').textContent=t;$('note').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('note').hidden=true,9000)}
+let timer;function note(t,ms=9000){$('note').textContent=t;$('note').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('note').hidden=true,ms)}
 
 msg.addEventListener('input',()=>{if(on)stop();changed()});
 msg.addEventListener('focus',()=>document.body.classList.add('typing'));
@@ -97,18 +97,34 @@ $('save').onclick=()=>{phrases.unshift(msg.value.trim());put('phrases',phrases);
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition,talk=$('talk');
 function label(){talk.classList.toggle('live',on);talk.textContent=on?'Listening… tap to stop':'Talk'}
 function stop(){on=false;label();const r=rec;rec=null;if(r){r.onresult=r.onend=r.onerror=null;try{r.stop()}catch{}}}
-function noVoice(){stop();note('Voice can’t run here. Open this page in Safari or Chrome, allow the microphone, then tap Talk again.')}
-function listen(){
-  const r=rec=new SR();r.interimResults=true;r.lang=navigator.language||'en-US';
-  base=msg.value.trim();
-  r.onresult=e=>{const s=[...e.results].map(x=>x[0].transcript).join('').trim();
-    msg.value=(base?base+' ':'')+s;changed();msg.scrollTop=msg.scrollHeight};
-  r.onerror=e=>{if(/not-allowed|service-not|audio-capture/.test(e.error))noVoice();
-    else if(e.error==='network'){stop();note('Voice needs an internet connection. You can still type.')}};
-  r.onend=()=>{if(on)setTimeout(()=>{if(on)listen()},150)};
-  try{r.start()}catch{noVoice()}
+const ua=navigator.userAgent,ios=/iP(hone|ad|od)/.test(ua)||(/Mac/.test(ua)&&navigator.maxTouchPoints>1);
+const inApp=/FBAN|FBAV|Instagram|Messenger|Snapchat|TikTok|musical_ly|Line\//i.test(ua);
+function noVoice(why){
+  stop();let t;
+  if(inApp)t='This app blocks voice. Copy the link and open it in '+(ios?'Safari':'Chrome')+'.';
+  else if(why==='missing')t='This browser can’t turn speech into text. Try '+(ios?'Safari':'Chrome')+'.';
+  else if(why==='audio-capture')t='No microphone was found, or another app is using it. Close other apps, then tap Talk again.';
+  else if(why==='service-not-allowed')t=ios?'Dictation is turned off on this phone. Go to Settings, General, Keyboard and turn on Enable Dictation. Then come back and tap Talk.':'Speech is turned off on this device. Try this page in Chrome.';
+  else if(why==='not-allowed')t=ios?'The microphone is blocked for this page. In Safari’s page menu, next to the address, open Website Settings and set Microphone to Allow. Also check that Settings, General, Keyboard, Enable Dictation is on. Then tap Talk.':'The microphone is blocked for this page. Tap the icon next to the address, allow the microphone, then tap Talk.';
+  else t='Voice stopped working. Tap Talk to try again.';
+  note(t+' (Code: '+why+')',60000);
 }
-talk.onclick=()=>{if(on)return stop();if(!SR)return noVoice();msg.blur();on=true;label();listen()};
+function listen(again){
+  const r=rec=new SR();r.interimResults=true;r.lang=navigator.language||'en-US';
+  // iPhones refuse to restart without a tap, so keep one session open there
+  r.continuous=ios;
+  base=msg.value.trim();
+  r.onresult=e=>{const s=[...e.results].map(x=>x[0].transcript.trim()).join(' ').trim();
+    msg.value=(base?base+' ':'')+s;changed();msg.scrollTop=msg.scrollHeight};
+  r.onerror=e=>{
+    if(/no-speech|aborted/.test(e.error))return;
+    if(e.error==='network'){stop();return note('Voice needs an internet connection. You can still type.')}
+    if(again)return stop(); // it was working: just wait for the next tap
+    noVoice(e.error)};
+  r.onend=()=>{if(!on)return;if(ios)return stop();setTimeout(()=>{if(on)listen(true)},150)};
+  try{r.start()}catch(e){again?stop():noVoice(e.name||'start-failed')}
+}
+talk.onclick=()=>{if(on)return stop();$('note').hidden=true;if(!SR)return noVoice('missing');msg.blur();on=true;label();listen()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&on)stop()});
 
 const ro=new ResizeObserver(fit);ro.observe(stage);
